@@ -754,7 +754,8 @@ Result __wrap_nvGpuChannelAppendEntry(NvGpuChannel *c, iova_t start, size_t num_
    over 4000) had the replay sleep about 4 ms a frame in
    __wrap_nvioctlChannel_KickoffPb, and the GPU ran dry after it. The game's
    first queue, which gets nearly all of its draws, has room for two such
-   frames. A driver that does not give that much is asked for less. */
+   frames with fast_lists on; without it, as in every other game, the queue is
+   libnx's. A driver that does not give that much is asked for less. */
 #define GPFIFO_MOST 8192u
 static bool g_gpfifo_big; /* queue_open is making the game's first queue */
 
@@ -7480,7 +7481,7 @@ static uint32_t queue_init(uint32_t slot, uint32_t flags)
     if (g_zcull == 2 || (g_zcull == 1 && main_taken)) {
         qm.flags |= DkQueueFlags_DisableZcull;
     }
-    g_gpfifo_big = !main_taken;
+    g_gpfifo_big = !main_taken && FAST_ON(O2N_FAST_LISTS);
     q->q = q->cb ? dkQueueCreate(&qm) : NULL;
     g_gpfifo_big = false;
     q->scratch = q->q ? scratch : 0;
@@ -24364,17 +24365,19 @@ static void fp_window_log(void)
                       "once (its queue was full), %lu.%lu ms a frame until it did",
                       X10(d * 10 / nf), X10(du * 10 / nf), X10(dd * 10 / nf), X10(di * 10 / nf),
                       SPLIT_INDIRECT, X10(kn * 10 / nf), X10(kt / 1920 / nf));
-        static uint64_t held0;
-        O2N_INFO("frame pacing: early lists: %lu.%lu a frame held back while the GPU had two to do, "
-                 "%lu.%lu sent at once to a GPU without work",
-                 X10((g_split_held - held0) * 10 / nf), X10(g_quick.all * 10 / nf));
-        g_quick.all = 0;
-        held0 = g_split_held;
-        O2N_INFO("frame pacing: draws with their counts in memory: %lu.%lu a frame read ahead, "
-                 "%lu.%lu waited for",
-                 X10(g_ind_ahead * 10 / nf), X10(g_ind_waited * 10 / nf));
-        g_ind_ahead = g_ind_waited = 0;
-        lc_log(nf);
+        if (FAST_ON(O2N_FAST_LISTS)) {
+            static uint64_t held0;
+            O2N_INFO("frame pacing: early lists: %lu.%lu a frame held back while the GPU had two to do, "
+                     "%lu.%lu sent at once to a GPU without work",
+                     X10((g_split_held - held0) * 10 / nf), X10(g_quick.all * 10 / nf));
+            g_quick.all = 0;
+            held0 = g_split_held;
+            O2N_INFO("frame pacing: draws with their counts in memory: %lu.%lu a frame read ahead, "
+                     "%lu.%lu waited for",
+                     X10(g_ind_ahead * 10 / nf), X10(g_ind_waited * 10 / nf));
+            g_ind_ahead = g_ind_waited = 0;
+            lc_log(nf);
+        }
         static uint64_t rp0[2][3], prog0[2];
         uint64_t rv[2][3];
         for (uint32_t k = 0; k < 2; k++) {
